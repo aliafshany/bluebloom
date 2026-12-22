@@ -57,6 +57,7 @@
 #import "A2DPCodec.h"
 #import "A2DPSource.h"
 #import "BBExperiments.h"
+#import "BitrateAdapter.h"
 #import "BBLog.h"
 #import "Coexistence.h"
 #import "HeadsetAudioGuard.h"
@@ -1534,6 +1535,56 @@ static int TestLdacSlowRecovery(void) {
                @"one to %.0f / %.0f s", slowBackoff, slowRemaining, offBackoff, offRemaining, guard.backoff, guard.remaining);
     } else {
         failures++;
+    }
+
+    // Restart (Wi-Fi left 2.4 GHz, or the bitrate settings changed): a 300 s block on 990 kbps is lifted at once
+    double restartUp[2];
+    ldac_abr_guard afterRestart = { 0 };
+    for (int restart = 0; restart <= 1; restart++) {
+        if (!open(NO)) return failures + 1;
+        ldac_abr_guard blocked = { 1, 300, 300, 0 };
+        ldac_a2dp_set_abr_guard(codec, &blocked);
+        runFor(0, 5);
+        if (restart) {
+            ldac_a2dp_restart_abr(codec);
+            ldac_a2dp_get_abr_guard(codec, &afterRestart);
+        }
+        restartUp[restart] = until(0, 990, 60);
+    }
+    EXPECT(restartUp[0] < 0 && restartUp[1] > 0, @"restart lifts a 300 s block on 990 kbps (reached at %.1f s; without it: %.1f s, -1 is "
+           @"not within 60 s)", restartUp[1], restartUp[0]);
+    EXPECT(afterRestart.ceiling == -1 && afterRestart.backoff == 30 && afterRestart.failed_rank == -1,
+           @"and the guard the next stream gets is clear (ceiling %d, backoff %.0f s)", afterRestart.ceiling, afterRestart.backoff);
+
+    // The same through the encoder, which keeps a block for the device's next stream. forgetSavedResults drops it even when it
+    // comes between two streams (the stream was suspended), and a stream still running then needs restartAdaptiveBitrate.
+    // Reaches 990 kbps within 25 s only when nothing blocks it
+    for (int mode = 0; mode < 4; mode++) {
+        BOOL reached = NO;
+        NSString *error = nil;
+        for (int stream = 0; stream < 2; stream++) {
+            @autoreleasepool {
+                id<A2DPEncoder> encoder = MakeEncoder(CodecIDLDAC, 48000, [NSString stringWithFormat:@"unit/ldac-restart/%d", mode], &error);
+                if (![encoder respondsToSelector:@selector(restartAdaptiveBitrate)]) {
+                    EXPECT(NO, @"the LDAC encoder takes restartAdaptiveBitrate (%@)", error ?: @"it does not");
+                    return failures;
+                }
+                double seconds = 0;
+                for (; seconds < (stream ? 25 : 60) && encoder.bitrateKbps < 990; seconds += dt) [encoder tickAdaptiveBitrate:dt queueDepth:0];
+                if (stream) {
+                    reached = encoder.bitrateKbps >= 990;
+                    break;
+                }
+                // The step-up fails at once: 990 kbps is blocked for 30 s
+                for (int i = 0; i < 1000 && encoder.bitrateKbps >= 990; i++) [encoder tickAdaptiveBitrate:dt queueDepth:6];
+                if (mode == 1 || mode == 2) [BitrateAdapter forgetSavedResults];
+                if (mode == 2) [encoder restartAdaptiveBitrate];
+            }
+            if (mode == 3) [BitrateAdapter forgetSavedResults];
+        }
+        NSString *what = @[@"nothing forgotten: the next stream keeps the block", @"forgotten while streaming: the next stream has no block",
+                           @"forgotten and restarted while streaming: no block", @"forgotten between streams: no block"][(NSUInteger)mode];
+        EXPECT(reached == (mode != 0), @"LDAC encoder, %@ (990 kbps %@)", what, reached ? @"reached" : @"not reached");
     }
     if (codec) ldac_a2dp_close(codec);
     return failures;

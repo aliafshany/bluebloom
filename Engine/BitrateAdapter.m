@@ -211,6 +211,13 @@ static os_unfair_lock gSavedLock = OS_UNFAIR_LOCK_INIT;
     atomic_store(&_bracePending, seconds);
 }
 
++ (uint64_t)forgetCount {
+    os_unfair_lock_lock(&gSavedLock);
+    uint64_t count = gGeneration;
+    os_unfair_lock_unlock(&gSavedLock);
+    return count;
+}
+
 - (void)restartProbing {
     atomic_store(&_restartPending, true);
 }

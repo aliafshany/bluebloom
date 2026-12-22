@@ -5,6 +5,7 @@
 #import "A2DPCodec.h"
 #import "A2DPProtocol.h"
 #import "BBLog.h"
+#import "BitrateAdapter.h"
 #import "Coexistence.h"
 #include <os/lock.h>
 #include "ldac_a2dp.h"
@@ -24,6 +25,7 @@ static const struct { double rate; uint8_t bit; } kLdacRates[] = {
 typedef struct {
     ldac_abr_guard guard;
     CFAbsoluteTime savedAt;
+    uint64_t forgetCount;  // BitrateAdapter forgetCount this was learned under; dropped once that has moved on
 } LDACGuardEntry;
 
 // ABR step-up backoff state (ldac_a2dp.h ldac_abr_guard) is kept per device across encoders: when the stream restarts after
@@ -45,6 +47,7 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
     NSString *_guardKey;
     NSString *_abrError;  // ldac_a2dp_tick_abr failure, reported by the next encode (the tick has no error path of its own)
     BOOL _slowRecovery;   // last value handed to ldac_a2dp_set_slow_recovery
+    uint64_t _forgetCount;
 }
 
 - (instancetype)initWithRate:(double)rate quality:(NSInteger)quality outMTU:(uint16_t)outMTU guardKey:(NSString *)guardKey
@@ -62,12 +65,13 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
         if (_adaptive) {
             // The mode first: a restored guard is cut to that mode's backoff maximum
             [self followSlowRecovery];
+            _forgetCount = [BitrateAdapter forgetCount];
             os_unfair_lock_lock(&gAbrGuardLock);
             NSValue *saved = gAbrGuards[_guardKey];
             os_unfair_lock_unlock(&gAbrGuardLock);
-            if (saved) {
-                LDACGuardEntry entry;
-                [saved getValue:&entry size:sizeof entry];
+            LDACGuardEntry entry;
+            if (saved) [saved getValue:&entry size:sizeof entry];
+            if (saved && entry.forgetCount == _forgetCount) {
                 entry.guard.remaining -= CFAbsoluteTimeGetCurrent() - entry.savedAt;
                 ldac_a2dp_set_abr_guard(_ldac, &entry.guard);
                 if (entry.guard.ceiling >= 0 && entry.guard.remaining > 0) {
@@ -83,7 +87,7 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
 
 - (void)dealloc {
     if (_ldac && _adaptive) {
-        LDACGuardEntry entry = { { -1, 0, 0, -1 }, CFAbsoluteTimeGetCurrent() };
+        LDACGuardEntry entry = { { -1, 0, 0, -1 }, CFAbsoluteTimeGetCurrent(), _forgetCount };
         ldac_a2dp_get_abr_guard(_ldac, &entry.guard);
         os_unfair_lock_lock(&gAbrGuardLock);
         if (!gAbrGuards) gAbrGuards = [NSMutableDictionary dictionary];
@@ -154,6 +158,14 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
     if (!_adaptive) return;
     BBLog(@"LDAC adaptive bitrate: bracing for Bluetooth scanning for %.0f s", seconds);
     ldac_a2dp_brace(_ldac, seconds);
+}
+
+// dealloc then saves the cleared guard, so the next stream does not bring the old block back
+- (void)restartAdaptiveBitrate {
+    if (!_adaptive) return;
+    _forgetCount = [BitrateAdapter forgetCount];
+    ldac_a2dp_restart_abr(_ldac);
+    BBLog(@"LDAC adaptive bitrate: forgot earlier failed raises, trying higher tiers again");
 }
 
 - (NSArray<NSData *> *)encode:(const uint8_t *)pcm error:(NSString **)error {

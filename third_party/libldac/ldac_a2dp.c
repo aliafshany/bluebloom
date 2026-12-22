@@ -334,6 +334,15 @@ void ldac_a2dp_set_abr_guard(ldac_a2dp *codec, const ldac_abr_guard *guard) {
     codec->probe_rank = -1;
 }
 
+void ldac_a2dp_restart_abr(ldac_a2dp *codec) {
+    if (!codec->abr) return;
+    codec->ceiling = -1;
+    codec->backoff = backoff_initial(codec);
+    codec->failed_rank = -1;
+    codec->probe_rank = -1;
+    codec->last_drop_from = -1;
+}
+
 int ldac_a2dp_take_abr_block(ldac_a2dp *codec, int *blocked_kbps, double *seconds) {
     if (!codec->blocked_kbps) return 0;
     if (blocked_kbps) *blocked_kbps = codec->blocked_kbps;
