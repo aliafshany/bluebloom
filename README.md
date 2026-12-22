@@ -23,7 +23,7 @@ This is an **unofficial** fork of [jonathanlu98/bluebloom](https://github.com/jo
 
 **[Download 1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1)** · [Source branch](https://github.com/aliafshany/bluebloom/tree/unofficial/1.2.0-ali.1) · [Official app](https://github.com/jonathanlu98/bluebloom/releases)
 
-The code changes are in the source branch; `main` has the original code. Please don't report problems with this build to the original project.
+The code changes are in the source branch; `main` has the original code. Please report problems with this build [here](https://github.com/aliafshany/bluebloom/issues), not to the original project.
 
 ### Differences from the official 1.2.0
 
