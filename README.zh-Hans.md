@@ -6,7 +6,7 @@
 
 <p align="center">为 Mac 带来高品质蓝牙音频</p>
 
-<p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.fa.md">فارسی</a></p>
 
 Blue Bloom 是一款菜单栏 app，用耳机支持的最好编码把 Mac 的声音推到蓝牙耳机：**LDAC、LHDC V5、aptX HD、aptX、AAC 或 SBC**。macOS 自己只会用 AAC 或 SBC。
 
