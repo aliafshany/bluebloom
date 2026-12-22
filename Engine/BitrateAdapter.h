@@ -42,6 +42,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Forget the results saved by every key. An adapter alive now no longer saves its own when released, unless restartProbing has
 // taken effect on it since. Any queue
 + (void)forgetSavedResults;
+// How often forgetSavedResults ran: LDAC keeps its own saved state (CodecLDAC.m) and drops what was saved under an older count. Any queue
++ (uint64_t)forgetCount;
 @end
 
 NS_ASSUME_NONNULL_END

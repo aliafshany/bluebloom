@@ -171,6 +171,9 @@ int ldac_a2dp_slow_recovery(const ldac_a2dp *codec);
 // stream's conclusion and starts below the blocked tier). No effect when not in ABR mode
 void ldac_a2dp_get_abr_guard(const ldac_a2dp *codec, ldac_abr_guard *guard);
 void ldac_a2dp_set_abr_guard(ldac_a2dp *codec, const ldac_abr_guard *guard);
+// ABR only: forget failed step-ups (the block, its backoff and the drops counted towards one), so higher tiers may be tried
+// again right away. The current tier and a running brace stay. Call from the thread that encodes
+void ldac_a2dp_restart_abr(ldac_a2dp *codec);
 // Whether the last encode blocked a tier because a step-up failed: if so returns 1 and gives the blocked bitrate (kbps) and
 // the block duration in seconds; cleared once read
 int ldac_a2dp_take_abr_block(ldac_a2dp *codec, int *blocked_kbps, double *seconds);
