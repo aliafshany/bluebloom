@@ -17,6 +17,52 @@ Blue Bloom is a menu bar app that streams your Mac's audio to Bluetooth headphon
   </picture>
 </p>
 
+## About this fork
+
+This is an **unofficial** fork of [jonathanlu98/bluebloom](https://github.com/jonathanlu98/bluebloom), with a build tuned for fewer short dropouts with LDAC at 606 kbps.
+
+**[Download 1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1)** · [Source branch](https://github.com/aliafshany/bluebloom/tree/unofficial/1.2.0-ali.1) · [Official app](https://github.com/jonathanlu98/bluebloom/releases)
+
+The code changes are in the source branch; `main` has the original code. Please don't report problems with this build to the original project.
+
+### Differences from the official 1.2.0
+
+| | Official 1.2.0 | This build |
+|---|---|---|
+| LDAC fixed at 606/660 kbps | Bitrate never changes, so a busy radio stalls the stream | **Quick dips**: drops at once (606 to 452 kbps, lower if needed), back after about 3 calm seconds, never above the chosen bitrate |
+| LDAC Adaptive | After a failed step up, can stay at a lower bitrate for minutes even when conditions improve | Tries higher bitrates again as soon as Wi-Fi leaves 2.4 GHz or a bitrate setting changes |
+| Calls | A program without an input device can leave the headphones stuck in call mode | Fixed ([PR 21](https://github.com/jonathanlu98/bluebloom/pull/21)) |
+| Quitting or switching off | The headphones may stay disconnected from macOS | Reconnects them to macOS ([PR 23](https://github.com/jonathanlu98/bluebloom/pull/23)) |
+| Samsung SSC codec (Galaxy Buds) | Not included | Included, experimental, by SamadiPour ([PR 20](https://github.com/jonathanlu98/bluebloom/pull/20)) |
+
+To turn quick dips off, run `defaults write app.bluebloom LDACQuickDips -bool false` and reopen the app.
+
+### Measurements
+
+Handoff makes a Mac send a burst of Bluetooth LE advertisements (one every 30 ms for about 2 seconds), often when switching apps. The bursts share the radio with the music. These are 10-second windows of LDAC at 606 kbps that contained at least one burst:
+
+| During Handoff bursts | Official 1.2.0 | This build | Change |
+|---|---|---|---|
+| Stalls of 50 ms or more, per window | 2.76 | **0.48** | 83% fewer |
+| Times the send buffer was full, per window | 385 | **122** | 68% fewer |
+| Windows with a stall of 40 ms or more | 85% | **71%** | |
+| Longest stall | 118 ms | **76 ms** | |
+| Windows measured | 68 | 21 | |
+
+| Overall | Official 1.2.0 | This build |
+|---|---|---|
+| Average bitrate | 606 kbps (fixed) | about 610 kbps measured, dips and packet overhead included (about 618 without dips) |
+| Audio samples dropped by the app | 0 | 0 |
+| CPU while streaming | about 5% | about 5% |
+| Memory | 37 MB | about 50 MB after opening the menu, then steady |
+| Memory leaks (`leaks`, running app) | Not measured | 0 |
+
+**How to read this:** one setup only (Sony WH-1000XM5, 13-inch MacBook Pro M2, macOS 27.3, 5 GHz Wi-Fi), different listening sessions for each build, and a small sample for this one. Quick dips reduce stalls; they don't remove them all. The two memory figures were not taken under identical conditions.
+
+**Not tested:** real Galaxy Buds, Intel Macs, other headphones, and a first install on a Mac without Blue Bloom. Samsung describes SSC as patented; see the [release notes](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1).
+
+*Everything below is the original README and describes the official app.*
+
 ## Features
 
 - **Better codecs**: LDAC up to 96 kHz / 24-bit (330, 660 or 990 kbps), LHDC V5 up to 96 kHz / 24-bit (256 to 1000 kbps, experimental), aptX HD (24-bit), aptX, AAC up to 320 kbps, and SBC including SBC XQ (dual channel, about 500 kbps).
