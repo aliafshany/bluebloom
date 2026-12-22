@@ -346,12 +346,108 @@ static void check_open_errors(void) {
     }
 }
 
+// Quick dips (ldac_a2dp_set_dips), driven on the wall clock in 20 ms ticks at a given queue depth. Returns the lowest and highest
+// bitrate seen and the time of the first change (-1 none)
+typedef struct { int low, high; double changed; } DipSpan;
+
+static DipSpan dip_run(ldac_a2dp *codec, int depth, double seconds) {
+    int start = ldac_a2dp_bitrate_kbps(codec);
+    DipSpan span = { start, start, -1 };
+    for (int i = 1; i <= (int)lround(seconds / 0.02); i++) {
+        ldac_a2dp_tick_abr(codec, depth, 0.02, NULL, 0);
+        int kbps = ldac_a2dp_bitrate_kbps(codec);
+        if (kbps < span.low) span.low = kbps;
+        if (kbps > span.high) span.high = kbps;
+        if (kbps != start && span.changed < 0) span.changed = i * 0.02;
+    }
+    return span;
+}
+
+static void dip_expect(bool ok, const char *what, DipSpan s, int kbps) {
+    printf("  %-58s %d-%d kbps, first change %.2f s, now %d%s\n", what, s.low, s.high, s.changed, kbps, ok ? "" : "  FAIL");
+    if (!ok) failures++;
+}
+
+static void check_dips(void) {
+#define DIP(what, depth, seconds, cond) do { DipSpan s = dip_run(c, depth, seconds); int now = ldac_a2dp_bitrate_kbps(c); \
+        dip_expect(cond, what, s, now); } while (0)
+    ldac_a2dp *c = ldac_a2dp_open(44100, kLdacChannelStereo, kLdacQualitySQ, 883, NULL, 0);
+    DIP("off: a backlog changes nothing", 20, 5, now == 606 && s.changed < 0);
+    ldac_a2dp_set_dips(c, 1);
+    DIP("no backlog for 60 s", 0, 60, now == 606 && s.changed < 0);
+    DIP("1-2 packets are normal", 2, 10, now == 606 && s.changed < 0);
+    DIP("3 packets: dip at once", 3, 0.04, now == 452 && s.changed < 0.03);
+    DIP("calm: back after 3 s, never above", 0, 20, now == 606 && fabs(s.changed - 3) < 0.05 && s.high == 606);
+    DIP("heavy backlog: down step by step", 8, 0.2, now == 452);
+    DIP("heavy backlog: not below the lowest tier", 8, 5, now == 303 && s.low == 303);
+    DIP("straight back to 606", 0, 3.1, now == 606 && s.low == 303 && fabs(s.changed - 3) < 0.05);
+    static const double waits[] = { 6, 12, 12 };
+    for (int i = 0; i < 3; i++) {
+        DIP("dip right after returning", 3, 0.02, now == 452);
+        DIP("  waits longer, at most 12 s", 0, waits[i] + 0.1, now == 606 && fabs(s.changed - waits[i]) < 0.05);
+    }
+    DIP("606 held for 11 s", 0, 11, now == 606);
+    DIP("dip", 3, 0.02, now == 452);
+    DIP("  the wait is 3 s again", 0, 3.1, now == 606 && fabs(s.changed - 3) < 0.05);
+    ldac_a2dp_close(c);
+
+    // Encode across dips: every frame must still decode, whichever tier it was made at
+    c = ldac_a2dp_open(44100, kLdacChannelStereo, kLdacQualitySQ, 883, NULL, 0);
+    ldac_a2dp_set_dips(c, 1);
+    ldacdec_t decoder;
+    ldacdecInit(&decoder);
+    int32_t left[128], right[128];
+    uint8_t pcm[128 * 6], out[kLdacMaxPayload];
+    make_signal(44100, 128, left, right);
+    for (int i = 0; i < 128; i++) { put_s24(pcm + 6 * i, left[i]); put_s24(pcm + 6 * i + 3, right[i]); }
+    int packets = 0, bad = 0, sizes[1024] = { 0 }, tiers = 0;
+    for (int i = 0; i < 44100 * 12 / 128; i++) {
+        double t = i * 128.0 / 44100;
+        ldac_a2dp_tick_abr(c, t > 2 && t < 4 ? 8 : 0, 128.0 / 44100, NULL, 0);
+        size_t frames = 0;
+        int n = ldac_a2dp_encode(c, pcm, out, sizeof out, &frames, NULL, 0);
+        if (n < 0) bad++;
+        if (n <= 0) continue;
+        packets++;
+        int off = kLdacPayloadHeaderSize;
+        for (int f = 0; f < (out[0] & kLdacHeaderFrameCountMask); f++) {
+            uint8_t scratch[1100] = { 0 };
+            memcpy(scratch, out + off, (size_t)(n - off));
+            int16_t pcm16[512];
+            int used = 0;
+            if (ldacDecode(&decoder, scratch, pcm16, &used) != 0 || used <= 0) { bad++; break; }
+            if (!sizes[used]++) tiers++;
+            off += used;
+        }
+        if (off != n) bad++;
+    }
+    printf("  encode across dips: %d packets, %d frame sizes, %d bad\n", packets, tiers, bad);
+    if (bad || tiers < 3 || ldac_a2dp_bitrate_kbps(c) != 606) failures++;
+    ldac_a2dp_close(c);
+
+    // Other qualities ignore it: fixed ones never move, ABR still climbs above SQ
+    static const int others[] = { kLdacQualityHQ, kLdacQualityMQ };
+    for (int i = 0; i < 2; i++) {
+        c = ldac_a2dp_open(44100, kLdacChannelStereo, others[i], 883, NULL, 0);
+        ldac_a2dp_set_dips(c, 1);
+        DIP("other fixed tiers do not dip", 8, 5, s.changed < 0);
+        ldac_a2dp_close(c);
+    }
+    c = ldac_a2dp_open(44100, kLdacChannelStereo, kLdacQualityABR, 883, NULL, 0);
+    ldac_a2dp_set_dips(c, 1);
+    DIP("adaptive is unaffected (climbs to 909)", 0, 30, now == 909);
+    ldac_a2dp_close(c);
+#undef DIP
+}
+
 int main(void) {
     static const int rates[] = { 44100, 48000, 88200, 96000 };
     static const int qualities[] = { kLdacQualityHQ, kLdacQualitySQ, kLdacQualityMQ, kLdacQualityABR };
     static const size_t payloads[] = { 895 - 12, 679 - 12 };
     printf("Parameter checks\n");
     check_open_errors();
+    printf("\nQuick dips\n");
+    check_dips();
     printf("\n%-6s %-6s %-4s %4s %4s %6s %5s %7s %7s %7s %7s %5s %8s\n", "rate", "mode", "q", "mtu", "dur", "pkts", "f/pkt",
            "kbps", "target", "snrL", "snrR", "delay", "ms/s");
     Case cases[50];

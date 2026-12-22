@@ -45,6 +45,19 @@ static const double kSlowBackoffMax = 600;
 static const double kSlowRepeatDropSeconds = 60;
 // Lowest tier ABR can reach (MQ, see rank_of)
 static const int kLowestRank = 4;
+// Quick dips (ldac_a2dp_set_dips): the fixed tier (SQ, see rank_of)
+static const int kDipHomeRank = 1;
+// Still backing up this much (ABR's critical depth) after a dip, and this long after the last change: one more tier down. The
+// wait lets the lower tier drain what queued up before it
+static const unsigned kDipDeeperDepth = 6;
+static const double kDipDeeperSeconds = 0.3;
+// Calm needed before returning to SQ: a little longer than a 2 s Handoff burst
+static const double kDipReturnSeconds = 3;
+// A new dip this soon after returning means the link is still busy: double the wait, up to the maximum
+static const double kDipFailSeconds = 1;
+static const double kDipReturnMax = 12;
+// SQ held this long: the wait starts over at kDipReturnSeconds
+static const double kDipHoldSeconds = 10;
 
 static int rank_of(int eqmid);
 
@@ -75,6 +88,9 @@ struct ldac_a2dp {
     double calm_since;         // ABR clock when the queue was last non-empty or the tier last changed
     int last_drop_from;        // tier the most recent drop left (-1 none), and when
     double last_drop_time;
+    bool dips;                 // quick dips (ldac_a2dp_set_dips), fixed SQ only; uses clock and calm_since as well
+    double dip_changed;        // clock at the last dip or return
+    double dip_wait;           // calm needed before the next return
     uint8_t mono[LDACBT_ENC_LSU * 3];
     uint8_t stream[LDACBT_MAX_NBYTES];
 };
@@ -145,6 +161,7 @@ ldac_a2dp *ldac_a2dp_open(int sample_rate, int channel_mode, int quality, size_t
     // WH-1000XM4, link about 103 packets/s) it fell from 990 all the way to 330 within 0.3 s of opening the stream and only
     // got back to 492 after 20 s; on a good link, stepping up from SQ to HQ takes only a few seconds
     int eqmid = quality == kLdacQualityABR ? LDACBT_EQMID_SQ : quality;
+    codec->abr_interval_seconds = kAbrIntervalMs / 1000.0;
     if (ldacBT_init_handle_encode(codec->bt, (int)mtu, eqmid, channel_mode, LDACBT_SMPL_FMT_S24, sample_rate) != 0) {
         fail_ldac(error, error_size, "ldacBT_init_handle_encode failed", codec->bt);
         ldac_a2dp_close(codec);
@@ -160,7 +177,6 @@ ldac_a2dp *ldac_a2dp_open(int sample_rate, int channel_mode, int quality, size_t
         }
         codec->abr_interval_frames = (size_t)sample_rate * kAbrIntervalMs / 1000;
         codec->abr_elapsed_frames = codec->abr_interval_frames;  // run once on the first tick, as Android does
-        codec->abr_interval_seconds = kAbrIntervalMs / 1000.0;
         codec->abr_elapsed_seconds = codec->abr_interval_seconds;  // likewise for the wall clock
         codec->ceiling = -1;
         codec->brace_rank = -1;
@@ -358,8 +374,42 @@ static int run_abr_tick(ldac_a2dp *codec, char *error, size_t error_size) {
     return 0;
 }
 
+void ldac_a2dp_set_dips(ldac_a2dp *codec, int enabled) {
+    if (codec->abr || (!codec->dips && current_rank(codec) != kDipHomeRank)) return;
+    codec->dips = enabled != 0;
+    codec->dip_wait = kDipReturnSeconds;
+    codec->calm_since = codec->clock;
+    codec->dip_changed = codec->clock - kDipFailSeconds;  // the first dip follows no return
+    if (!codec->dips) {
+        while (current_rank(codec) > kDipHomeRank && ldacBT_alter_eqmid_priority(codec->bt, LDACBT_EQMID_INC_QUALITY) == 0) {}
+    }
+}
+
+// One 20 ms quick dips tick at codec->clock with the latest queue depth (after the deadband: 0, or 3 and more)
+static void run_dip_tick(ldac_a2dp *codec) {
+    double now = codec->clock, since = now - codec->dip_changed;
+    int rank = current_rank(codec);
+    if (codec->queue_depth > 0) codec->calm_since = now;
+    if (rank == kDipHomeRank) {
+        if (codec->queue_depth > 0) {
+            if (since < kDipFailSeconds) codec->dip_wait = codec->dip_wait * 2 > kDipReturnMax ? kDipReturnMax : codec->dip_wait * 2;
+            else if (since >= kDipHoldSeconds) codec->dip_wait = kDipReturnSeconds;
+            clamp_to(codec, rank + 1);
+            codec->dip_changed = now;
+        }
+    } else if (codec->queue_depth >= kDipDeeperDepth) {
+        if (rank < kLowestRank && since >= kDipDeeperSeconds) {
+            clamp_to(codec, rank + 1);
+            codec->dip_changed = now;
+        }
+    } else if (now - codec->calm_since >= codec->dip_wait && since >= codec->dip_wait) {
+        while (current_rank(codec) > kDipHomeRank && ldacBT_alter_eqmid_priority(codec->bt, LDACBT_EQMID_INC_QUALITY) == 0) {}
+        codec->dip_changed = now;
+    }
+}
+
 int ldac_a2dp_tick_abr(ldac_a2dp *codec, int depth, double dt_seconds, char *error, size_t error_size) {
-    if (!codec->abr) return 0;
+    if (!codec->abr && !codec->dips) return 0;
     codec->external_abr_clock = true;
     ldac_a2dp_set_queue_depth(codec, depth);
     if (!(dt_seconds > 0)) return 0;
@@ -369,7 +419,8 @@ int ldac_a2dp_tick_abr(ldac_a2dp *codec, int depth, double dt_seconds, char *err
         codec->abr_elapsed_seconds -= codec->abr_interval_seconds;
         // When one call spans several ticks (a late pump), each tick sees the time it fell due, not the end of the span
         codec->clock = end - codec->abr_elapsed_seconds;
-        if (run_abr_tick(codec, error, error_size) != 0) return -1;
+        if (codec->dips) run_dip_tick(codec);
+        else if (run_abr_tick(codec, error, error_size) != 0) return -1;
     }
     codec->clock = end;
     return 0;

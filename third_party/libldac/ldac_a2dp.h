@@ -158,6 +158,13 @@ void ldac_a2dp_brace(ldac_a2dp *codec, double seconds);
 // at any time from the thread that encodes; turning it off cuts a running backoff and block to the normal 300 s maximum, and
 // ldac_a2dp_set_abr_guard likewise cuts a restored guard to the current mode's maximum. No effect when not in ABR mode
 void ldac_a2dp_set_slow_recovery(ldac_a2dp *codec, int enabled);
+
+// Fixed SQ (606/660) only (our addition): quick dips. When the send queue backs up, drop to Q0 at once (further only while the
+// queue keeps growing) and return straight to SQ once it has been empty for 3 s, never above SQ. A return that fails within 1 s
+// doubles that wait, up to 12 s; holding SQ for 10 s resets it. Meant for bursts of radio traffic of a few seconds, such as Handoff
+// advertising every 30 ms for 2 s, where ABR would block SQ for minutes. Runs on the wall clock of ldac_a2dp_tick_abr
+// only: without those calls the bitrate stays fixed. Default off; no effect at any other quality
+void ldac_a2dp_set_dips(ldac_a2dp *codec, int enabled);
 int ldac_a2dp_slow_recovery(const ldac_a2dp *codec);
 
 // Get / set the backoff state, used to carry it across encoder instances (a new stream continues from the previous

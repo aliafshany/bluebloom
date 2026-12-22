@@ -44,6 +44,7 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
     BOOL _adaptive;
     NSString *_guardKey;
     NSString *_abrError;  // ldac_a2dp_tick_abr failure, reported by the next encode (the tick has no error path of its own)
+    BOOL _dips;           // fixed 606/660 with quick dips (ldac_a2dp_set_dips)
     BOOL _slowRecovery;   // last value handed to ldac_a2dp_set_slow_recovery
 }
 
@@ -59,6 +60,13 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
         _payload = [NSMutableData dataWithLength:outMTU];
         _adaptive = quality == kLdacQualityAdaptive;
         _guardKey = [guardKey copy];
+        // On unless `defaults write app.bluebloom LDACQuickDips -bool NO`; read when the encoder opens
+        if (quality == kLdacQualityStandard && ([NSUserDefaults.standardUserDefaults objectForKey:@"LDACQuickDips"] == nil ||
+                                                [NSUserDefaults.standardUserDefaults boolForKey:@"LDACQuickDips"])) {
+            _dips = YES;
+            ldac_a2dp_set_dips(_ldac, 1);
+            BBLog(@"LDAC %d kbps with quick dips: lower for a few seconds when the link backs up", ldac_a2dp_bitrate_kbps(_ldac));
+        }
         if (_adaptive) {
             // The mode first: a restored guard is cut to that mode's backoff maximum
             [self followSlowRecovery];
@@ -125,7 +133,7 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
 
 // Wall-clock ABR (MediaStreamer pump): libldac keeps ticking every 20 ms while the media channel is blocked
 - (void)tickAdaptiveBitrate:(double)dt queueDepth:(NSUInteger)depth {
-    if (!_adaptive || _abrError) return;
+    if (!(_adaptive || _dips) || _abrError) return;
     [self followSlowRecovery];
     char message[200] = {0};
     if (ldac_a2dp_tick_abr(_ldac, (int)MIN(depth, (NSUInteger)255), dt, message, sizeof message) < 0) {
@@ -139,7 +147,7 @@ static os_unfair_lock gAbrGuardLock = OS_UNFAIR_LOCK_INIT;
 - (void)logAdaptiveBitrateChanges {
     int kbps = ldac_a2dp_bitrate_kbps(_ldac);
     if (kbps != _lastKbps) {
-        BBLog(@"LDAC adaptive bitrate: %d → %d kbps", _lastKbps, kbps);
+        BBLog(@"LDAC %@: %d → %d kbps", _dips ? @"quick dip" : @"adaptive bitrate", _lastKbps, kbps);
         _lastKbps = kbps;
     }
     int blockedKbps = 0;
