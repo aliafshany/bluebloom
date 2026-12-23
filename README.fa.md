@@ -29,6 +29,7 @@
 
 - وقتی بلوتوث شلوغ می‌شود، کیفیت برای چند ثانیه کمی پایین می‌آید تا صدا کمتر قطع شود، و بعد خودش برمی‌گردد.
 - هدفون دیگر بی‌دلیل در حالت تماس گیر نمی‌کند.
+- اگر اتصال هدفون هنگام وصل شدن قطع شود، برنامه خودش دوباره وصل می‌شود تا صدا در دقیقه‌های اول خراب نباشد (فقط در نسخهٔ جدید برای مک‌های Apple silicon).
 - با بستن برنامه، هدفون دوباره به macOS وصل می‌شود.
 - از کدک SSC سامسونگ (Galaxy Buds) به‌صورت آزمایشی پشتیبانی می‌کند. این بخش هنوز روی Galaxy Buds واقعی امتحان نشده است.
 
@@ -38,7 +39,7 @@
 
 به macOS 14.2 یا جدیدتر نیاز دارید.
 
-1. فایل `BlueBloom-1.2.0-ali.1.dmg` را از [صفحهٔ دانلود](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1) بگیرید، باز کنید و برنامه را به پوشهٔ Applications بکشید.
+1. فایل `BlueBloom-1.2.0-ali.2-arm64.dmg` را از [صفحهٔ دانلود](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.2) بگیرید (برای مک‌های اینتل، [نسخهٔ قبلی](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1))، باز کنید و برنامه را به پوشهٔ Applications بکشید.
 2. برنامه را باز کنید. macOS بار اول جلوی آن را می‌گیرد؛ به **System Settings › Privacy & Security** بروید و **Open Anyway** را بزنید.
 3. اجازهٔ بلوتوث را بدهید و دستگاه صوتی Blue Bloom را نصب کنید. برای این کار یک بار رمز مدیر مک را می‌خواهد.
 
@@ -59,7 +60,7 @@
 </div>
 
 ```sh
-git clone -b unofficial/1.2.0-ali.1 https://github.com/aliafshany/bluebloom.git
+git clone -b v1.2.0-ali.2 https://github.com/aliafshany/bluebloom.git
 cd bluebloom
 tools/install-app.sh
 ```

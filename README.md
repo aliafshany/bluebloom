@@ -21,7 +21,7 @@ Blue Bloom is a menu bar app that streams your Mac's audio to Bluetooth headphon
 
 This is an **unofficial** fork of [jonathanlu98/bluebloom](https://github.com/jonathanlu98/bluebloom), with a build tuned for fewer short dropouts with LDAC at 606 kbps.
 
-**[Download 1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1)** · [Source branch](https://github.com/aliafshany/bluebloom/tree/unofficial/1.2.0-ali.1) · [Official app](https://github.com/jonathanlu98/bluebloom/releases)
+**[Download 1.2.0-ali.2](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.2)** (Apple silicon) · [Intel: 1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1) · [Source branch](https://github.com/aliafshany/bluebloom/tree/local/ali-build) · [Official app](https://github.com/jonathanlu98/bluebloom/releases)
 
 The code changes are in the source branch; `main` has the original code. Please report problems with this build [here](https://github.com/aliafshany/bluebloom/issues), not to the original project.
 
@@ -32,6 +32,7 @@ The code changes are in the source branch; `main` has the original code. Please 
 | LDAC fixed at 606/660 kbps | Bitrate never changes, so a busy radio stalls the stream | **Quick dips**: drops at once (606 to 452 kbps, lower if needed), back after about 3 calm seconds, never above the chosen bitrate |
 | LDAC Adaptive | After a failed step up, can stay at a lower bitrate for minutes even when conditions improve | Tries higher bitrates again as soon as Wi-Fi leaves 2.4 GHz or a bitrate setting changes |
 | Calls | A program without an input device can leave the headphones stuck in call mode | Fixed ([PR 21](https://github.com/jonathanlu98/bluebloom/pull/21)) |
+| Connecting | If the link drops during the takeover, the first minutes can sound rough | Notices the drop and repeats the takeover, twice at most (new in ali.2, Apple silicon only) |
 | Quitting or switching off | The headphones may stay disconnected from macOS | Reconnects them to macOS ([PR 23](https://github.com/jonathanlu98/bluebloom/pull/23)) |
 | Samsung SSC codec (Galaxy Buds) | Not included | Included, experimental, by SamadiPour ([PR 20](https://github.com/jonathanlu98/bluebloom/pull/20)) |
 
@@ -57,9 +58,9 @@ Handoff makes a Mac send a burst of Bluetooth LE advertisements (one every 30 ms
 | Memory | 37 MB | about 50 MB after opening the menu, then steady |
 | Memory leaks (`leaks`, running app) | Not measured | 0 |
 
-**How to read this:** one setup only (Sony WH-1000XM5, 13-inch MacBook Pro M2, macOS 27.3, 5 GHz Wi-Fi), different listening sessions for each build, and a small sample for this one. Quick dips reduce stalls; they don't remove them all. The two memory figures were not taken under identical conditions.
+**How to read this:** measured with 1.2.0-ali.1, on one setup only (Sony WH-1000XM5, 13-inch MacBook Pro M2, macOS 27.3, 5 GHz Wi-Fi), different listening sessions for each build, and a small sample for this one. Quick dips reduce stalls; they don't remove them all. The two memory figures were not taken under identical conditions.
 
-**Not tested:** real Galaxy Buds, Intel Macs, other headphones, and a first install on a Mac without Blue Bloom. Samsung describes SSC as patented; see the [release notes](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1).
+**Not tested:** real Galaxy Buds, Intel Macs, other headphones, and a first install on a Mac without Blue Bloom. Samsung describes SSC as patented; see the [release notes](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.2).
 
 *Everything below is the original README and describes the official app, except the install, build and issue links, which point to this fork.*
 
@@ -100,7 +101,7 @@ Handoff makes a Mac send a burst of Bluetooth LE advertisements (one every 30 ms
 
 ### Download
 
-1. Download `BlueBloom-1.2.0-ali.1.dmg` from [this fork's release](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1), open it and drag Blue Bloom to Applications.
+1. Download `BlueBloom-1.2.0-ali.2-arm64.dmg` from [this fork's release](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.2) (on an Intel Mac, [1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1)), open it and drag Blue Bloom to Applications.
 2. Open Blue Bloom. It isn't signed with an Apple Developer ID yet, so macOS blocks it the first time: go to **System Settings › Privacy & Security** and click **Open Anyway**.
 3. Allow Bluetooth access, read the first-run notice, and install the Blue Bloom audio device when asked. This needs an administrator password once.
 
@@ -111,7 +112,7 @@ After each update macOS asks for Bluetooth access again, because the app isn't s
 You need Xcode 26 or later and [Bazelisk](https://github.com/bazelbuild/bazelisk) (`brew install bazelisk`).
 
 ```sh
-git clone -b unofficial/1.2.0-ali.1 https://github.com/aliafshany/bluebloom.git
+git clone -b v1.2.0-ali.2 https://github.com/aliafshany/bluebloom.git
 cd bluebloom
 tools/install-app.sh
 ```

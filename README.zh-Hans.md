@@ -56,7 +56,7 @@ Blue Bloom 是一款菜单栏 app，用耳机支持的最好编码把 Mac 的声
 
 ### 下载
 
-1. 从 [Releases](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1) 下载 `BlueBloom-1.2.0-ali.1.dmg`，打开后把 Blue Bloom 拖进「应用程序」。
+1. 从 [Releases](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.2) 下载 `BlueBloom-1.2.0-ali.2-arm64.dmg`（Intel Mac 请用 [1.2.0-ali.1](https://github.com/aliafshany/bluebloom/releases/tag/v1.2.0-ali.1)），打开后把 Blue Bloom 拖进「应用程序」。
 2. 打开 Blue Bloom。它还没有用 Apple 开发者 ID 签名，第一次打开会被 macOS 拦下：到**系统设置 › 隐私与安全性**里点**仍要打开**。
 3. 允许访问蓝牙，阅读首次说明，按提示安装 Blue Bloom 音频设备，需要输入一次管理员密码。
 
@@ -67,7 +67,7 @@ Blue Bloom 是一款菜单栏 app，用耳机支持的最好编码把 Mac 的声
 你需要 Xcode 26 或更高版本，以及 [Bazelisk](https://github.com/bazelbuild/bazelisk)（`brew install bazelisk`）。
 
 ```sh
-git clone -b unofficial/1.2.0-ali.1 https://github.com/aliafshany/bluebloom.git
+git clone -b v1.2.0-ali.2 https://github.com/aliafshany/bluebloom.git
 cd bluebloom
 tools/install-app.sh
 ```
