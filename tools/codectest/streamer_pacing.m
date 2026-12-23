@@ -2568,6 +2568,7 @@ static int TestNativeWarmup(void) {
 - (void)waitForSystemConnection:(NSUInteger)generation;
 - (void)takeOverWhenSystemGone:(NSUInteger)generation;
 - (void)restartRound:(NSString *)reason;
+- (void)raceTick;
 - (void)session:(ClassicSession *)session opened:(int)result cid:(uint16_t)cid mtu:(uint16_t)mtu fd:(int)fd;
 @end
 
@@ -2996,6 +2997,44 @@ static int TestPassiveWarmupStateMachine(void) {
         } @finally {
             method_setImplementation(startMethod, originalStart);
         }
+    }
+
+    // 5b. The link drops after the takeover in place, before signaling is grabbed: starts over through macOS, twice at most
+    {
+        gFakeInheritACLPriority = YES;
+        FakeClassicSession *session = nil;
+        FakeAudioGuard *guard = nil;
+        NSUUID *uuid = nil;
+        NSMutableArray<NSNumber *> *statuses = [NSMutableArray array];
+        A2DPSource *source = MakeFakeA2DPSource(&session, &guard, &uuid, statuses);
+        source.waitForLink = YES;
+        session.linkState = 0;
+        [source startRoundPagingAfter:-1];
+        NSInteger *state = (NSInteger *)IvarAddress(source, "_state", "q");
+        BOOL *inPlace = (BOOL *)IvarAddress(source, "_inPlace", "B");
+        *state = TestSourceStateRacing;
+        *inPlace = YES;
+        session.linkState = 2;
+        [source raceTick];
+        session.linkState = 0;
+        [source raceTick];
+        session.linkState = 2;  // One odd answer in between does not count
+        [source raceTick];
+        session.linkState = 0;
+        [source raceTick];
+        EXPECT(*state == TestSourceStateRacing && session.cancelConnectionCalls == 0, @"a link that stays up, or one odd poll, does not start over");
+        [source raceTick];
+        BOOL started = *state == TestSourceStateReconnecting && session.cancelConnectionCalls == 1;
+        BOOL paged = SpinUntil(2.0, ^BOOL { return session.connectDeviceCalls == 1; });
+        EXPECT(started && paged && !*inPlace && !*(BOOL *)IvarAddress(source, "_stopping", "B"),
+               @"a link dropped after the takeover starts over through macOS (started=%d, pages=%lu)", started, (unsigned long)session.connectDeviceCalls);
+        *(NSUInteger *)IvarAddress(source, "_droppedLinkRelinks", "Q") = 2;
+        *state = TestSourceStateRacing;
+        *inPlace = YES;
+        [source raceTick];
+        [source raceTick];
+        EXPECT(*state == TestSourceStateRacing && session.cancelConnectionCalls == 1, @"after two times it goes on with the link it has");
+        QuietStopSource(source);
     }
 
     // 6. Active connectNow secondary gaps (#2a HFP-only, #2b linkState 1/2 without audio device) + zero regression when OFF

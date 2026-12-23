@@ -8,6 +8,10 @@ All notable changes to Blue Bloom are documented in this file. The format follow
 
 - SSC, the codec of Samsung Galaxy Buds, experimental: UHQ (96 kHz / 24-bit, up to 584 kbps) and HiFi (48 kHz / 24-bit, up to 229 kbps), plus plain 16-bit SSC at 44.1 and 48 kHz, with adaptive bitrate. Blue Bloom streams in the best mode the headphones have whatever the source's sample rate, unless a fixed or maximum sample rate is set. Tested with Galaxy Buds4 Pro.
 
+### Fixed
+
+- Rough sound for the first minutes after connecting: when the headphones' link drops right after Blue Bloom takes it over, it now connects again through macOS and repeats the takeover (twice at most) instead of streaming on a link macOS never set up for audio.
+
 ## [1.2.0] - 2026-12-22
 
 Calls through the headphones, headphone buttons as media keys, headset plugins with Plugin Studio, and experimental LHDC V5. This version brings together the 1.2.0 pre-releases (alpha.1 to alpha.4) and the changes since. It doesn't change the Blue Bloom audio device or the AWDL helper, so there is nothing to update after you open it.

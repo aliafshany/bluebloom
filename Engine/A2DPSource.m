@@ -73,6 +73,10 @@ static const double kRelinkMaxWaitSeconds = 5;
 // A fake signaling channel on a link taken over in place: give it up and request again on the same link (2026-11-04 23:57:33:
 // the first channel never answered DISCOVER; a second request on that link got a real one)
 static const NSUInteger kInPlaceSignalRetries = 2;
+// The link can still go down after a takeover in place, before the signaling channel is grabbed; the pending request then brings
+// up a new link that macOS never set up for audio, and the stream stalls on it for minutes (WH-1000XM5, 2026-12-23 13:56:37:
+// down 0.2 s after the forced disconnect, back 0.9 s later, 10 stalls over 100 ms in the next 6 minutes). Start over this many times
+static const NSUInteger kDroppedLinkRelinks = 2;
 // Connecting headphones that are not connected: bluetoothd's round of connections after the link comes up cannot be stopped
 // (cancelling with Force right after link-up tears the whole link down, our channels included; without Force it is ignored), so
 // let macOS connect their audio first, then take the link over in place. If macOS has not published their music output this long
@@ -251,6 +255,8 @@ typedef void (^ReplyBlock)(uint8_t messageType, const uint8_t *payload, size_t l
     BOOL _linkUpAtRoundStart;
     BOOL _inPlace;                  // This round took over the link macOS had instead of paging (takeOverInPlace)
     NSUInteger _inPlaceRetries;     // Fake signaling channels given up on that link
+    NSUInteger _linkDownPolls;      // Polls in a row that found that link down (relinkIfTakenOverLinkDropped)
+    NSUInteger _droppedLinkRelinks; // Times the takeover was started over because of it (kDroppedLinkRelinks)
     BOOL _retryingAfterFakeSignal;  // _roundDeadline runs from giving up a fake signaling channel (abandonSignal), not from the link coming up
     uint64_t _takeoverTicks;        // When the forced disconnect of a takeover was sent
     NSUInteger _takeoverGeneration; // Changes with every takeover and when the session stops: delayed steps of an older one do nothing
@@ -581,6 +587,7 @@ BOOL A2DPDeviceIDs(IOBluetoothDevice *device, uint16_t *vendorID, uint16_t *prod
     _refusalStreak = 0;
     _inPlace = NO;
     _inPlaceRetries = 0;
+    _linkDownPolls = 0;
     _retryingAfterFakeSignal = NO;
     _linkUpAtRoundStart = !_passiveRound && _device.isConnected;
     if (_passiveRound) {
@@ -1130,6 +1137,7 @@ BOOL A2DPDeviceIDs(IOBluetoothDevice *device, uint16_t *vendorID, uint16_t *prod
 // request only the signaling channel; a signaling request still unanswered a tick later means the link is up and it is first in
 // line, and the AVRCP and HFP requests follow it (macOS connects HFP about 1 s after SDP)
 - (void)raceTick {
+    if ([self relinkIfTakenOverLinkDropped]) return;
     // Checked before this tick's signaling request, which would otherwise always look in flight
     BOOL linkUnknown = _state == SourceStateConnecting;
     BOOL signalOnLink = NO;
@@ -1143,6 +1151,29 @@ BOOL A2DPDeviceIDs(IOBluetoothDevice *device, uint16_t *vendorID, uint16_t *prod
     [self avrcpTick];
     [self handsfreeTick];
     [self updateRaceTimerRate];
+}
+
+// See kDroppedLinkRelinks. Two polls in a row, so a single odd answer does not cost a reconnect; the link stays down for
+// several hundred ms. Also in a session that only waits for the headphones: they had just connected to this Mac by themselves
+- (BOOL)relinkIfTakenOverLinkDropped {
+    if (_stopping || !_inPlace || _signal || _state != SourceStateRacing || _droppedLinkRelinks >= kDroppedLinkRelinks || _round >= kRaceRounds) return NO;
+    int64_t linkState = [_raceSessions[0] linkStateForAddress:_address];
+    if (linkState < 0) return NO;
+    if (linkState == 2) {
+        _linkDownPolls = 0;
+        return NO;
+    }
+    if (++_linkDownPolls < 2) return NO;
+    _droppedLinkRelinks++;
+    BBLog(@"The link went down right after it was taken over (bluetoothd state %lld), connecting again to take it over properly (%lu/%lu)", linkState,
+          (unsigned long)_droppedLinkRelinks, (unsigned long)kDroppedLinkRelinks);
+    _state = SourceStateReconnecting;
+    [self resetHandsfree];
+    [self resetAvrcp];
+    // The signaling request still pending would bring the link back without macOS: cancel it, then connect as the first time
+    [_raceSessions[0] cancelConnection:_uuid];
+    [self reconnectAfterCommandsWhenLinkDown:0];
+    return YES;
 }
 
 // Fast while connecting or setting up the stream, or while a channel still waits to be grabbed; slow otherwise
